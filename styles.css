@@ -100,6 +100,20 @@ h2 {
   margin-top: 12px;
 }
 
+dialog {
+  width: min(520px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+dialog input { min-width: 0; width: 100%; }
+dialog .check-row input { width: auto; }
+dialog .message { overflow-wrap: anywhere; }
+
 .portal,
 .narrow-page,
 .admin-page,
@@ -540,8 +554,11 @@ textarea {
 
 .admin-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
+
+.admin-content > * { min-width: 0; }
 
 .admin-grid {
   display: grid;
@@ -666,6 +683,8 @@ textarea {
 
 .member-result-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
 }
 

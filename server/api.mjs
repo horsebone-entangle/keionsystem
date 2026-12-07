@@ -118,6 +118,25 @@ async function handle(request,env){
     if(token)await db.run('DELETE FROM sessions WHERE token_hash=?',await digest(token));
     return json({ok:true},200,{'Set-Cookie':cookie(request,'',0)});
   }
+  if(path==='/api/password/reset'){
+    const id=student(body.studentId);
+    await authRateLimit(db,env,'reset',id);
+    const code=typeof body.resetCode==='string'?body.resetCode.trim().toLowerCase():'';
+    const next=password(body.newPassword);
+    if(next!==body.confirmPassword)fail('新しいパスワードと確認入力が一致しません');
+    const invalid=()=>fail('再設定コードが無効または期限切れです。運営に再発行を依頼してください',400);
+    if(!/^[a-f0-9]{64}$/.test(code))invalid();
+    const tokenHash=await digest(code);
+    if(!await db.one('SELECT student_id FROM password_resets WHERE student_id=? AND token_hash=? AND expires_at>?',id,tokenHash,Date.now()))invalid();
+    const hash=await hashPassword(next);
+    const result=await db.batch([
+      db.statement('UPDATE members SET password_hash=?,invitation_hash=NULL WHERE student_id=? AND EXISTS(SELECT 1 FROM password_resets WHERE student_id=? AND token_hash=? AND expires_at>?)',hash,id,id,tokenHash,Date.now()),
+      db.statement('DELETE FROM password_resets WHERE student_id=? AND token_hash=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',id,tokenHash,id,hash),
+      db.statement('DELETE FROM sessions WHERE student_id=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',id,id,hash),
+    ]);
+    if(!result[0].meta.changes)invalid();
+    return json({ok:true},200,{'Set-Cookie':cookie(request,'',0)});
+  }
   loggedIn(user);
   if(path==='/api/password/change'){
     await rateLimit(db,'password:'+user.student_id);
@@ -130,6 +149,7 @@ async function handle(request,env){
     const result=await db.batch([
       db.statement('UPDATE members SET password_hash=? WHERE student_id=? AND password_hash=?',hash,user.student_id,member.password_hash),
       db.statement('DELETE FROM sessions WHERE student_id=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',user.student_id,user.student_id,hash),
+      db.statement('DELETE FROM password_resets WHERE student_id=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',user.student_id,user.student_id,hash),
       db.statement('DELETE FROM login_attempts WHERE key=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)','password:'+user.student_id,user.student_id,hash),
     ]);
     if(!result[0].meta.changes)fail('パスワードが更新されています。再ログインしてください',409);
@@ -167,6 +187,18 @@ async function handle(request,env){
     return json({id},201);
   }
   admin(user);
+  if(path==='/api/members/password-reset'){
+    await rateLimit(db,'issue-reset:'+user.student_id);
+    const current=await db.one('SELECT password_hash FROM members WHERE student_id=?',user.student_id);
+    if(typeof body.currentPassword!=='string'||body.currentPassword.length>128||!await verifyPassword(body.currentPassword,current?.password_hash))fail('運営アカウントのパスワードが正しくありません',403);
+    if(body.identityConfirmed!==true)fail('本人確認を行ってから発行してください');
+    const id=student(body.student_id);
+    if(!await db.one('SELECT student_id FROM members WHERE student_id=?',id))fail('部員が見つかりません',404);
+    const code=randomToken(),expiresAt=Date.now()+30*60000;
+    const result=await db.run("INSERT INTO password_resets(student_id,token_hash,expires_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=? AND role='admin') ON CONFLICT(student_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at",id,await digest(code),expiresAt,user.student_id,current.password_hash);
+    if(!result.meta.changes)fail('再ログインしてください',401);
+    return json({student_id:id,reset_code:code,expires_at:expiresAt});
+  }
   if(path==='/api/settings'){
     const current=await getSettings(db);
     for(const key of ['personal_open_days','monthly_band_limit','monthly_personal_limit'])if(body[key]!==undefined){if(!Number.isInteger(body[key])||body[key]<0||body[key]>(key==='personal_open_days'?13:999))fail('予約制限の数値が正しくありません');current[key]=body[key];}

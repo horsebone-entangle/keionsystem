@@ -110,6 +110,42 @@ test('legacy login upgrades the password hash without changing the password or r
  assert.match(db.sqlite.prepare('SELECT password_hash FROM members WHERE student_id=?').get('owner').password_hash,/^pbkdf2-sha256\$600000\$/);
  assert.equal((await call('state',undefined,admin)).body.user.role,'admin');
 });
+
+test('forgotten password uses an admin-confirmed, expiring, single-use code and revokes sessions',async t=>{
+ const {db,call,admin}=await fixture(t);const member=await addMember(call,admin);
+ const issue={student_id:'s001',currentPassword:account.password,identityConfirmed:true};
+ assert.equal((await call('members/password-reset',issue)).status,401);
+ assert.equal((await call('members/password-reset',issue,member.cookie)).status,403);
+ assert.equal((await call('members/password-reset',{...issue,currentPassword:'wrong'},admin)).status,403);
+ assert.equal((await call('members/password-reset',{...issue,identityConfirmed:false},admin)).status,400);
+ const first=await call('members/password-reset',issue,admin);assert.equal(first.status,200);
+ assert.match(first.body.reset_code,/^[a-f0-9]{64}$/);
+ const row=db.sqlite.prepare('SELECT * FROM password_resets WHERE student_id=?').get('s001');
+ assert.notEqual(row.token_hash,first.body.reset_code);
+ assert.ok(row.expires_at>Date.now()&&row.expires_at<=Date.now()+1800000);
+ assert.ok(!JSON.stringify((await call('state',undefined,admin)).body).includes(first.body.reset_code));
+ const reset={studentId:'s001',resetCode:first.body.reset_code,newPassword:'recovered-password',confirmPassword:'recovered-password'};
+ assert.equal((await call('password/reset',{...reset,studentId:'owner'})).status,400);
+ const second=await call('members/password-reset',issue,admin);
+ assert.equal((await call('password/reset',reset)).status,400);
+ reset.resetCode=second.body.reset_code;
+ assert.equal((await call('password/reset',{...reset,confirmPassword:'mismatch'})).status,400);
+ assert.equal((await call('password/reset',reset)).status,200);
+ assert.equal((await call('state',undefined,member.cookie)).body.user,null);
+ assert.equal((await call('password/reset',reset)).status,400);
+ assert.equal((await call('login',{studentId:'s001',password:'member-password'})).status,401);
+ assert.equal((await call('login',{studentId:'s001',password:'recovered-password'})).status,200);
+ const third=await call('members/password-reset',issue,admin);
+ db.sqlite.prepare('UPDATE password_resets SET expires_at=0').run();
+ assert.equal((await call('password/reset',{...reset,resetCode:third.body.reset_code})).status,400);
+});
+
+test('normal password change invalidates pending recovery codes',async t=>{
+ const {call,admin}=await fixture(t);const member=await addMember(call,admin);
+ const issued=await call('members/password-reset',{student_id:'s001',currentPassword:account.password,identityConfirmed:true},admin);
+ assert.equal((await call('password/change',{currentPassword:'member-password',newPassword:'changed-password',confirmPassword:'changed-password'},member.cookie)).status,200);
+ assert.equal((await call('password/reset',{studentId:'s001',resetCode:issued.body.reset_code,newPassword:'old-code-password',confirmPassword:'old-code-password'})).status,400);
+});
 test('atomic band approvals, membership changes, repeated review and dissolution',async t=>{
  const {db,call,admin}=await fixture(t);await openAll(call,admin);
  const a=await addMember(call,admin),b=await addMember(call,admin,'s002');

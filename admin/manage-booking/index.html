@@ -61,5 +61,20 @@
         </section>
       </section>
     </main>
+    <dialog id="memberResetDialog" aria-labelledby="memberResetTitle">
+      <h2 id="memberResetTitle">パスワード再設定コード</h2>
+      <form id="memberResetForm">
+        <label>対象の学籍番号<input name="student_id" readonly required></label>
+        <label>運営アカウントのパスワード<input type="password" name="currentPassword" autocomplete="current-password" maxlength="128" required></label>
+        <label class="check-row"><input type="checkbox" name="identityConfirmed" required>対象部員の本人確認を行いました</label>
+        <button type="submit">再設定コードを発行</button>
+      </form>
+      <div class="message" id="memberResetMessage" role="status" aria-live="polite"></div>
+      <div id="memberResetResult" class="hidden">
+        <label>本人に渡すコード<input id="memberResetCode" readonly autocomplete="off" spellcheck="false"></label>
+        <p id="memberResetExpiry"></p>
+      </div>
+      <button type="button" class="secondary" id="closeMemberReset">閉じる</button>
+    </dialog>
   </body>
 </html>

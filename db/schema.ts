@@ -9,6 +9,10 @@ export const sessions = sqliteTable('sessions', {
   token_hash: text().primaryKey(), student_id: text().notNull().references(() => members.student_id, {onDelete:'cascade'}), expires_at: integer().notNull(),
 }, t => [index('sessions_member').on(t.student_id)]);
 export const attempts = sqliteTable('login_attempts', { key: text().primaryKey(), count: integer().notNull(), reset_at: integer().notNull() });
+export const passwordResets = sqliteTable('password_resets', {
+  student_id: text().primaryKey().references(() => members.student_id, {onDelete:'cascade'}),
+  token_hash: text().notNull(), expires_at: integer().notNull(),
+});
 export const bands = sqliteTable('bands', { id: text().primaryKey(), name: text().notNull(), status: text().notNull().default('active') }, t => [uniqueIndex('active_band_name').on(t.name).where(sql`${t.status} = 'active'`)]);
 export const bandMembers = sqliteTable('band_members', {
   band_id: text().notNull().references(() => bands.id, {onDelete:'cascade'}), student_id: text().notNull().references(() => members.student_id),

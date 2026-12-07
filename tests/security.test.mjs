@@ -25,7 +25,7 @@ async function fixture(t) {
 
 test('security: unauthenticated and ordinary-member administrative mutations are denied',async t=>{
   const {call,cookie}=await fixture(t);
-  for(const route of ['settings','room-days','room-slots','members/role','members/import','requests/review']){
+  for(const route of ['settings','room-days','room-slots','members/role','members/import','requests/review','members/password-reset']){
     assert.equal((await call(route,{})).status,401,route);
     assert.equal((await call(route,{},cookie)).status,403,route);
   }

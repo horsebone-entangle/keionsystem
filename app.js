@@ -70,6 +70,7 @@ async function init() {
 
   if (state.page === "portal") initPortalPage();
   if (state.page === "register") initRegisterPage();
+  if (state.page === "reset-password") document.querySelector('#resetPasswordForm').addEventListener('submit',submitPasswordReset);
   if (state.page === "reservation") initReservationPage();
   if (state.page === "requests") initRequestPage();
   if (state.page === "admin") initAdminPage();
@@ -132,6 +133,14 @@ async function submitRegister(event) { return runForm(event, async(form,message)
   await api('register',Object.fromEntries(new FormData(form)));setMessage(message,'登録しました');location.href='index.html';
 }); }
 
+async function submitPasswordReset(event) { return runForm(event,async(form,message)=>{
+  const body=Object.fromEntries(new FormData(form));
+  if(body.newPassword!==body.confirmPassword)throw new Error('新しいパスワードと確認入力が一致しません');
+  await api('password/reset',body);
+  form.reset();
+  setMessage(message,'再設定しました。新しいパスワードでログインしてください。');
+}); }
+
 function initReservationPage() {
   if (!requireLogin()) return;
   fillSlotSelect();
@@ -178,6 +187,14 @@ function initAdminPage() {
   document.querySelector("#availabilityNext")?.addEventListener("click", () => moveAvailabilityMonth(1));
   document.querySelector("#saveDefaultSlots")?.addEventListener("click", saveDefaultSlots);
   document.querySelector("#memberSearchInput")?.addEventListener("input", renderMemberSearch);
+  document.querySelector('#memberResetForm')?.addEventListener('submit',submitMemberPasswordReset);
+  document.querySelector('#closeMemberReset')?.addEventListener('click',()=>document.querySelector('#memberResetDialog').close());
+  document.querySelector('#memberResetDialog')?.addEventListener('close',()=>{
+    document.querySelector('#memberResetForm').reset();
+    document.querySelector('#memberResetCode').value='';
+    document.querySelector('#memberResetResult').classList.add('hidden');
+    setMessage(document.querySelector('#memberResetMessage'),'');
+  });
   renderSettings();
   renderMemberSearch();
   renderMemberList();
@@ -454,6 +471,7 @@ function renderMemberSearch() {
           <button type="button" class="tiny-button ${isAdmin ? "secondary" : ""}" data-role-student="${escapeHtml(member.student_id)}" data-role-next="${isAdmin ? "member" : "admin"}" ${isSelf ? "disabled" : ""}>
             ${isAdmin ? "はく奪" : "付与"}
           </button>
+          <button type="button" class="tiny-button secondary" data-reset-student="${escapeHtml(member.student_id)}">再設定コード発行</button>
         </div>
       </article>
     `;
@@ -462,7 +480,22 @@ function renderMemberSearch() {
   container.querySelectorAll("[data-role-student]").forEach((button) => {
     button.addEventListener("click", () => updateMemberRole(button.dataset.roleStudent, button.dataset.roleNext));
   });
+  container.querySelectorAll('[data-reset-student]').forEach(button=>button.addEventListener('click',()=>{
+    document.querySelector('#memberResetForm').elements.student_id.value=button.dataset.resetStudent;
+    document.querySelector('#memberResetDialog').showModal();
+  }));
 }
+
+async function submitMemberPasswordReset(event) { return runForm(event,async(form,message)=>{
+  const result=await api('members/password-reset',{
+    student_id:form.elements.student_id.value,currentPassword:form.elements.currentPassword.value,identityConfirmed:form.elements.identityConfirmed.checked,
+  });
+  form.elements.currentPassword.value='';
+  document.querySelector('#memberResetCode').value=result.reset_code;
+  document.querySelector('#memberResetExpiry').textContent='有効期限：'+new Date(result.expires_at).toLocaleString('ja-JP')+'（再発行すると以前のコードは無効）';
+  document.querySelector('#memberResetResult').classList.remove('hidden');
+  setMessage(message,'本人にコードを安全に渡してください。使用は一回限りです。');
+}); }
 
 function renderMemberList() {
   const table = document.querySelector("#memberListTable");

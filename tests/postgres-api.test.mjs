@@ -14,7 +14,7 @@ async function fixture(t) {
   const query = async (input, values) => {
     const text = typeof input === 'string' ? input : input.text;
     if (text.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
-    if (text.includes('CREATE TABLE members')) {
+    if (text.includes('CREATE TABLE members') || text.includes('CREATE TABLE password_resets')) {
       await engine.exec(text.replaceAll('PERFORM pg_advisory_xact_lock(724019,1);', 'NULL;'));
       return { rows: [], rowCount: 0 };
     }
@@ -142,4 +142,16 @@ test('PostgreSQL state hides other identities and booking owners, and rejects ma
   assert.equal(full.members.length,2);
   assert.equal(full.reservations[0].student_id,'owner');
   assert.equal((await call('members/import',{members:[null]},admin)).status,400);
+});
+
+test('PostgreSQL password recovery consumes the code atomically under concurrent requests',async t=>{
+ const {call,admin,member,db}=await fixture(t);
+ const issued=await call('members/password-reset',{student_id:'s001',currentPassword:'test-admin-password',identityConfirmed:true},admin);
+ assert.equal(issued.status,200);
+ const body={studentId:'s001',resetCode:issued.body.reset_code,newPassword:'recovered-password',confirmPassword:'recovered-password'};
+ const results=await Promise.all([call('password/reset',body),call('password/reset',body)]);
+ assert.deepEqual(results.map(x=>x.status).sort(),[200,400]);
+ assert.equal((await db.all('SELECT * FROM password_resets')).length,0);
+ assert.equal((await call('state',undefined,member)).body.user,null);
+ assert.equal((await call('login',{studentId:'s001',password:'recovered-password'})).status,200);
 });
