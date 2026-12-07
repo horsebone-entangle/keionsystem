@@ -124,13 +124,13 @@ async function handle(request,env){
     const code=typeof body.resetCode==='string'?body.resetCode.trim().toLowerCase():'';
     const next=password(body.newPassword);
     if(next!==body.confirmPassword)fail('新しいパスワードと確認入力が一致しません');
-    const invalid=()=>fail('再設定コードが無効または期限切れです。運営に再発行を依頼してください',400);
+    const invalid=()=>fail('再設定コードが無効です。運営に再発行を依頼してください',400);
     if(!/^[a-f0-9]{64}$/.test(code))invalid();
     const tokenHash=await digest(code);
-    if(!await db.one('SELECT student_id FROM password_resets WHERE student_id=? AND token_hash=? AND expires_at>?',id,tokenHash,Date.now()))invalid();
+    if(!await db.one('SELECT student_id FROM password_resets WHERE student_id=? AND token_hash=?',id,tokenHash))invalid();
     const hash=await hashPassword(next);
     const result=await db.batch([
-      db.statement('UPDATE members SET password_hash=?,invitation_hash=NULL WHERE student_id=? AND EXISTS(SELECT 1 FROM password_resets WHERE student_id=? AND token_hash=? AND expires_at>?)',hash,id,id,tokenHash,Date.now()),
+      db.statement('UPDATE members SET password_hash=?,invitation_hash=NULL WHERE student_id=? AND EXISTS(SELECT 1 FROM password_resets WHERE student_id=? AND token_hash=?)',hash,id,id,tokenHash),
       db.statement('DELETE FROM password_resets WHERE student_id=? AND token_hash=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',id,tokenHash,id,hash),
       db.statement('DELETE FROM sessions WHERE student_id=? AND EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=?)',id,id,hash),
     ]);
@@ -194,10 +194,10 @@ async function handle(request,env){
     if(body.identityConfirmed!==true)fail('本人確認を行ってから発行してください');
     const id=student(body.student_id);
     if(!await db.one('SELECT student_id FROM members WHERE student_id=?',id))fail('部員が見つかりません',404);
-    const code=randomToken(),expiresAt=Date.now()+30*60000;
-    const result=await db.run("INSERT INTO password_resets(student_id,token_hash,expires_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=? AND role='admin') ON CONFLICT(student_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at",id,await digest(code),expiresAt,user.student_id,current.password_hash);
+    const code=randomToken();
+    const result=await db.run("INSERT INTO password_resets(student_id,token_hash,expires_at) SELECT ?,?,0 WHERE EXISTS(SELECT 1 FROM members WHERE student_id=? AND password_hash=? AND role='admin') ON CONFLICT(student_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at",id,await digest(code),user.student_id,current.password_hash);
     if(!result.meta.changes)fail('再ログインしてください',401);
-    return json({student_id:id,reset_code:code,expires_at:expiresAt});
+    return json({student_id:id,reset_code:code,expires_at:null});
   }
   if(path==='/api/settings'){
     const current=await getSettings(db);

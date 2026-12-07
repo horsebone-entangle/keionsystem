@@ -492,7 +492,7 @@ async function submitMemberPasswordReset(event) { return runForm(event,async(for
   });
   form.elements.currentPassword.value='';
   document.querySelector('#memberResetCode').value=result.reset_code;
-  document.querySelector('#memberResetExpiry').textContent='有効期限：'+new Date(result.expires_at).toLocaleString('ja-JP')+'（再発行すると以前のコードは無効）';
+  document.querySelector('#memberResetExpiry').textContent='有効期限なし・一回限り有効（再発行すると以前のコードは無効）';
   document.querySelector('#memberResetResult').classList.remove('hidden');
   setMessage(message,'本人にコードを安全に渡してください。使用は一回限りです。');
 }); }

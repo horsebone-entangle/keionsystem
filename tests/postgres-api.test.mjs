@@ -148,6 +148,7 @@ test('PostgreSQL password recovery consumes the code atomically under concurrent
  const {call,admin,member,db}=await fixture(t);
  const issued=await call('members/password-reset',{student_id:'s001',currentPassword:'test-admin-password',identityConfirmed:true},admin);
  assert.equal(issued.status,200);
+ await db.run('UPDATE password_resets SET expires_at=? WHERE student_id=?',1,'s001');
  const body={studentId:'s001',resetCode:issued.body.reset_code,newPassword:'recovered-password',confirmPassword:'recovered-password'};
  const results=await Promise.all([call('password/reset',body),call('password/reset',body)]);
  assert.deepEqual(results.map(x=>x.status).sort(),[200,400]);

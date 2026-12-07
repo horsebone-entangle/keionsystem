@@ -111,7 +111,7 @@ test('legacy login upgrades the password hash without changing the password or r
  assert.equal((await call('state',undefined,admin)).body.user.role,'admin');
 });
 
-test('forgotten password uses an admin-confirmed, expiring, single-use code and revokes sessions',async t=>{
+test('forgotten password uses a non-expiring, admin-confirmed single-use code and revokes sessions',async t=>{
  const {db,call,admin}=await fixture(t);const member=await addMember(call,admin);
  const issue={student_id:'s001',currentPassword:account.password,identityConfirmed:true};
  assert.equal((await call('members/password-reset',issue)).status,401);
@@ -122,7 +122,8 @@ test('forgotten password uses an admin-confirmed, expiring, single-use code and 
  assert.match(first.body.reset_code,/^[a-f0-9]{64}$/);
  const row=db.sqlite.prepare('SELECT * FROM password_resets WHERE student_id=?').get('s001');
  assert.notEqual(row.token_hash,first.body.reset_code);
- assert.ok(row.expires_at>Date.now()&&row.expires_at<=Date.now()+1800000);
+ assert.equal(row.expires_at,0);
+ assert.equal(first.body.expires_at,null);
  assert.ok(!JSON.stringify((await call('state',undefined,admin)).body).includes(first.body.reset_code));
  const reset={studentId:'s001',resetCode:first.body.reset_code,newPassword:'recovered-password',confirmPassword:'recovered-password'};
  assert.equal((await call('password/reset',{...reset,studentId:'owner'})).status,400);
@@ -137,7 +138,7 @@ test('forgotten password uses an admin-confirmed, expiring, single-use code and 
  assert.equal((await call('login',{studentId:'s001',password:'recovered-password'})).status,200);
  const third=await call('members/password-reset',issue,admin);
  db.sqlite.prepare('UPDATE password_resets SET expires_at=0').run();
- assert.equal((await call('password/reset',{...reset,resetCode:third.body.reset_code})).status,400);
+ assert.equal((await call('password/reset',{...reset,resetCode:third.body.reset_code})).status,200);
 });
 
 test('normal password change invalidates pending recovery codes',async t=>{
